@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; media-src 'self' blob:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline';">
+  <title>Class 4 TV Weather Studio</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="js/weather-data.js" defer></script>
+  <script src="js/chroma-key.js" defer></script>
+  <script src="js/studio-renderer.js" defer></script>
+  <script src="js/recorder.js" defer></script>
+  <script src="js/app.js" defer></script>
+</head>
+<body>
+  <!-- Hidden camera video element kept active for iPadOS Safari frame decoding -->
+  <video id="cameraVideo" class="hidden-camera-video" playsinline muted autoplay></video>
+
+  <!-- Top Header & 3-Step Navigation -->
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand">
+        <span class="brand-icon" aria-hidden="true">📺</span>
+        <div class="brand-text">
+          <h1 class="brand-title">Class 4 TV Weather Studio</h1>
+        </div>
+      </div>
+
+      <nav class="stepper" aria-label="Studio-Schritte">
+        <button type="button" class="step-btn is-active" data-step="1" id="navStep1">
+          <span class="step-num">1</span>
+          <span class="step-label">Wetter planen</span>
+        </button>
+        <button type="button" class="step-btn" data-step="2" id="navStep2">
+          <span class="step-num">2</span>
+          <span class="step-label">Greenscreen-Labor</span>
+        </button>
+        <button type="button" class="step-btn" data-step="3" id="navStep3">
+          <span class="step-num">3</span>
+          <span class="step-label">TV-Studio &amp; Aufnahme</span>
+        </button>
+      </nav>
+
+      <button type="button" class="privacy-badge" id="privacyBtn" aria-haspopup="dialog">
+        <span aria-hidden="true">🔒</span>
+        <span>100 % lokal auf diesem Gerät</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Global Status / Error Banner (hidden by default) -->
+  <div id="statusBanner" class="status-banner" role="alert" hidden>
+    <span id="statusBannerText"></span>
+    <button type="button" class="status-banner-close" id="statusBannerClose" aria-label="Hinweis schließen">✕</button>
+  </div>
+
+  <main class="app-main">
+    <!-- =========================================================
+         STEP 1: WETTER PLANEN (Plan Your Weather)
+         ========================================================= -->
+    <section id="step1View" class="step-view is-active" aria-labelledby="step1Heading">
+      <div class="section-header">
+        <div>
+          <h2 id="step1Heading" class="section-title">1. Wetter planen <span class="en-sub">Plan Your Weather</span></h2>
+          <p class="section-desc">Wähle zuerst deine Wetterkarte, stelle dein Wochenwetter zusammen und benenne deinen TV-Sender.</p>
+        </div>
+        <button type="button" class="btn btn-primary btn-lg" id="toStep2TopBtn">
+          Weiter zum Greenscreen-Labor →
+        </button>
+      </div>
+
+      <!-- Top Configuration Row: Map Selector + Text Mode & Station Name -->
+      <div class="plan-config-grid">
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">🗺️ Wetterkarte wählen</h3>
+          </div>
+          <div id="mapSelectorGrid" class="map-grid" role="radiogroup" aria-label="Wetterkarte wählen">
+            <!-- Populated by app.js from WeatherStudio.Data.MAPS -->
+          </div>
+        </div>
+
+        <div class="card settings-card">
+          <div class="setting-block">
+            <h3 class="card-title">💬 Anzeige im TV-Studio</h3>
+            <div class="segmented-control" role="radiogroup" aria-label="Wort oder Satz wählen">
+              <button type="button" class="seg-btn is-active" data-text-mode="word" id="textModeWordBtn">
+                <strong>Wort</strong>
+                <span>Monday – sunny</span>
+              </button>
+              <button type="button" class="seg-btn" data-text-mode="sentence" id="textModeSentenceBtn">
+                <strong>Satz</strong>
+                <span>On Monday, it will be sunny.</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="setting-block">
+            <label for="stationNameInput" class="card-title">🎙️ Name deines TV-Senders</label>
+            <input
+              type="text"
+              id="stationNameInput"
+              class="text-input"
+              value="CLASS 4 WEATHER NEWS"
+              maxlength="32"
+              placeholder="z. B. CLASS 4A WEATHER NEWS"
+              autocomplete="off"
+              spellcheck="false"
+            >
+          </div>
+        </div>
+      </div>
+
+      <!-- 7-Day Forecast Planner -->
+      <div class="card planner-card">
+        <div class="card-header planner-header">
+          <div>
+            <h3 class="card-title">📅 Dein Wochenwetter (Monday – Sunday)</h3>
+            <p class="card-hint">Tippe einen Wochentag an und wähle unten das passende Wetter.</p>
+          </div>
+          <button type="button" class="btn btn-ghost btn-sm" id="randomForecastBtn" title="Zufälliges Wochenwetter">
+            🎲 Zufalls-Wetter
+          </button>
+        </div>
+
+        <div id="dayCardsGrid" class="day-cards-grid" role="listbox" aria-label="Wochentage">
+          <!-- Populated by app.js -->
+        </div>
+
+        <div class="weather-picker-panel">
+          <div class="weather-picker-header">
+            <span class="picker-badge" id="selectedDayBadge">Monday</span>
+            <span class="picker-prompt">Wähle das Wetter für diesen Tag:</span>
+          </div>
+          <div id="weatherButtonsGrid" class="weather-buttons-grid" role="radiogroup" aria-label="Wetter auswählen">
+            <!-- Populated by app.js -->
+          </div>
+        </div>
+      </div>
+
+      <div class="step-footer">
+        <button type="button" class="btn btn-primary btn-xl" id="toStep2Btn">
+          Weiter zum Greenscreen-Labor →
+        </button>
+      </div>
+    </section>
+
+    <!-- =========================================================
+         STEP 2: GREENSCREEN-LABOR (Entdecke den Trick!)
+         ========================================================= -->
+    <section id="step2View" class="step-view" aria-labelledby="step2Heading" hidden>
+      <div class="section-header">
+        <div>
+          <h2 id="step2Heading" class="section-title">2. Greenscreen-Labor <span class="en-sub">Entdecke den Trick!</span></h2>
+          <p class="section-desc">Tippe im Live-Bild auf deine Wand, um deine Geheimfarbe einzustellen.</p>
+        </div>
+        <button type="button" class="btn btn-primary btn-lg" id="toStep3TopBtn">
+          Ab ins TV-Studio! 🎬 →
+        </button>
+      </div>
+
+      <!-- Kid-friendly educational explanation card -->
+      <details class="trick-info-card" open>
+        <summary class="trick-info-summary">
+          <span class="trick-icon" aria-hidden="true">💡</span>
+          <span>Wie funktioniert der Trick? (Keine KI, keine Zauberei!)</span>
+          <span class="trick-chevron" aria-hidden="true">▾</span>
+        </summary>
+        <div class="trick-info-body">
+          <p>
+            Dein Gerät prüft jeden einzelnen Bildpunkt (Pixel). Du wählst eine
+            <strong>Geheimfarbe (den Chroma-Key)</strong> – zum Beispiel deine Wand.
+            Überall, wo der Computer diese Farbe sieht, macht er das Bild durchsichtig,
+            sodass dahinter das Fernsehstudio erscheint!
+            <strong>Probier aus, was passiert, wenn du etwas in der gleichen Farbe trägst.</strong>
+          </p>
+        </div>
+      </details>
+
+      <div class="lab-layout">
+        <!-- Left: Live Interactive Canvas & Computer-View Switcher -->
+        <div class="lab-stage-column">
+          <div class="stage-card">
+            <div id="labStageSlot" class="stage-slot">
+              <!-- Shared #studioCanvas is mounted here in Step 2 -->
+              <div id="canvasWrapper" class="canvas-wrapper">
+                <canvas id="studioCanvas" width="1280" height="720" aria-label="TV-Studio Live-Vorschau"></canvas>
+                <div id="tapTargetRing" class="tap-target-ring" aria-hidden="true"></div>
+                <div id="pipetteHintPill" class="pipette-hint-pill" hidden>
+                  👆 Tippe im Bild direkt auf deine Wand!
+                </div>
+                <div id="sampleToast" class="sample-toast" aria-live="polite" hidden>
+                  Geheimfarbe übernommen!
+                </div>
+                <!-- Camera Start / Demo Overlay (shown when camera is off and not in demo mode) -->
+                <div id="cameraOverlay" class="camera-overlay">
+                  <div class="camera-overlay-box">
+                    <div class="camera-overlay-icon" aria-hidden="true">🎥</div>
+                    <h3>Kamera einschalten</h3>
+                    <p>Starte die Kamera deines Geräts für den Greenscreen-Effekt – alles bleibt 100 % auf diesem Gerät.</p>
+                    <div class="camera-overlay-actions">
+                      <button type="button" class="btn btn-primary btn-lg" id="overlayStartCamBtn">
+                        📷 Kamera starten
+                      </button>
+                      <button type="button" class="btn btn-secondary" id="overlayDemoModeBtn">
+                        👀 Demo-Modus ohne Kamera
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- "Was sieht der Computer?" View Switcher -->
+            <div class="view-switcher-bar">
+              <span class="view-switcher-label">Was sieht der Computer?</span>
+              <div class="pill-group" role="radiogroup" aria-label="Computer-Ansicht wählen">
+                <button type="button" class="pill-btn is-active" data-mask-view="normal" id="viewNormalBtn">
+                  🎬 TV-Studio
+                </button>
+                <button type="button" class="pill-btn" data-mask-view="checkerboard" id="viewCheckerBtn">
+                  🏁 Durchsichtig
+                </button>
+                <button type="button" class="pill-btn" data-mask-view="mask" id="viewMaskBtn">
+                  👁️ Computer-Blick
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right: Chroma-Key & Camera Controls -->
+        <div class="lab-controls-column">
+          <!-- Key Color Card -->
+          <div class="card control-card">
+            <h3 class="card-title">🎨 Deine Geheimfarbe (Chroma-Key)</h3>
+            <div class="color-swatch-row">
+              <div id="keyColorSwatch" class="color-swatch" aria-label="Aktuelle Geheimfarbe"></div>
+              <div class="color-swatch-info">
+                <strong id="keyColorLabel">Greenscreen-Grün</strong>
+                <span id="keyColorRgb" class="muted-code">RGB(36, 175, 74)</span>
+              </div>
+            </div>
+            <div class="preset-btn-row">
+              <button type="button" class="btn btn-chip" id="presetGreenBtn">🟢 Grün (Greenscreen)</button>
+              <button type="button" class="btn btn-chip" id="presetBlueBtn">🔵 Blau</button>
+              <button type="button" class="btn btn-chip btn-chip-accent" id="pipetteModeBtn">👆 Wand antippen</button>
+            </div>
+          </div>
+
+          <!-- Sliders Card -->
+          <div class="card control-card" id="chromaSlidersCard">
+            <div class="slider-group">
+              <div class="slider-header">
+                <label for="similaritySlider" class="slider-label">Farb-Ähnlichkeit</label>
+                <span id="similarityValue" class="slider-value">30 %</span>
+              </div>
+              <input type="range" id="similaritySlider" class="big-slider" min="5" max="65" step="1" value="30">
+              <p class="slider-help">Zu niedrig: Wand bleibt fleckig · Zu hoch: Du verschwindest mit!</p>
+            </div>
+
+            <div class="slider-group">
+              <div class="slider-header">
+                <label for="smoothnessSlider" class="slider-label">Weiche Ränder</label>
+                <span id="smoothnessValue" class="slider-value">8 %</span>
+              </div>
+              <input type="range" id="smoothnessSlider" class="big-slider" min="1" max="25" step="1" value="8">
+              <p class="slider-help">Macht die Ränder um Haare &amp; Schultern glatt</p>
+            </div>
+
+            <label class="toggle-row" for="noChromaToggle">
+              <input type="checkbox" id="noChromaToggle" class="toggle-input">
+              <span class="toggle-track" aria-hidden="true"></span>
+              <span class="toggle-text">
+                <strong>Ohne Greenscreen (TV-Bilderrahmen)</strong>
+                <small>Zeigt dich in einem schicken Fernseh-Rahmen – ganz ohne grüne Wand.</small>
+              </span>
+            </label>
+          </div>
+
+          <!-- Camera Controls Card -->
+          <div class="card control-card">
+            <h3 class="card-title">📷 Kamera</h3>
+            <div class="camera-btn-row">
+              <button type="button" class="btn btn-primary" id="labCameraToggleBtn">📷 Kamera starten</button>
+              <button type="button" class="btn btn-secondary" id="labSwitchCameraBtn">🔄 Kamera wechseln</button>
+            </div>
+            <label class="checkbox-row" for="mirrorCheckbox">
+              <input type="checkbox" id="mirrorCheckbox" checked>
+              <span>🪞 Bild spiegeln (wie im Spiegel)</span>
+            </label>
+            <div id="demoModeBadge" class="demo-badge" hidden>
+              👀 Demo-Modus aktiv (ohne Kamera)
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="step-footer step-footer-between">
+        <button type="button" class="btn btn-secondary btn-lg" id="backToStep1Btn">
+          ← Zurück zum Wetterplan
+        </button>
+        <button type="button" class="btn btn-primary btn-xl" id="toStep3Btn">
+          Ab ins TV-Studio! 🎬 →
+        </button>
+      </div>
+    </section>
+
+    <!-- =========================================================
+         STEP 3: TV-STUDIO & AUFNAHME
+         ========================================================= -->
+    <section id="step3View" class="step-view" aria-labelledby="step3Heading" hidden>
+      <div class="studio-topbar">
+        <h2 id="step3Heading" class="section-title studio-title">3. TV-Studio <span class="en-sub">Live Weather Forecast</span></h2>
+        <div class="studio-quick-actions">
+          <button type="button" class="btn btn-chip" id="studioTextModeToggle">
+            💬 Anzeige: <strong id="studioTextModeLabel">Wort</strong>
+          </button>
+          <button type="button" class="btn btn-chip" id="studioSwitchCamBtn">
+            🔄 Kamera wechseln
+          </button>
+          <button type="button" class="btn btn-chip" id="studioBackToLabBtn">
+            🧪 Zurück zum Labor
+          </button>
+        </div>
+      </div>
+
+      <!-- Large 16:9 Live TV Canvas Slot -->
+      <div class="studio-stage-card">
+        <div id="studioStageSlot" class="stage-slot studio-stage-slot">
+          <!-- Shared #canvasWrapper is moved here in Step 3 -->
+        </div>
+      </div>
+
+      <!-- Studio Control Deck: 7 Big Day Buttons + REC/STOP -->
+      <div class="studio-deck">
+        <div class="studio-days-wrap">
+          <div class="studio-days-label">Wochentag live umschalten (Partner-Steuerung):</div>
+          <div id="studioDayButtons" class="studio-day-buttons" role="radiogroup" aria-label="Aktiven Wochentag umschalten">
+            <!-- Populated by app.js -->
+          </div>
+        </div>
+
+        <div class="studio-rec-wrap">
+          <div class="rec-timer" id="recTimer" aria-live="off">00:00</div>
+          <button type="button" class="btn-rec" id="recToggleBtn">
+            <span class="rec-dot" aria-hidden="true"></span>
+            <span id="recBtnText">Aufnahme starten</span>
+          </button>
+          <div id="recSupportHint" class="rec-support-hint" hidden>
+            Video-Aufnahme wird in diesem Browser leider nicht unterstützt.
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- =========================================================
+       MODAL: DATENSCHUTZ (100 % lokal)
+       ========================================================= -->
+  <div id="privacyModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="privacyModalTitle" hidden>
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="privacyModalTitle">🔒 100 % lokal auf diesem Gerät</h2>
+        <button type="button" class="modal-close" data-close-modal="privacyModal" aria-label="Schließen">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-lead">
+          Dein Wetterstudio ist komplett sicher für die Schule und arbeitet <strong>ohne Internet-Übertragung</strong>:
+        </p>
+        <ul class="privacy-list">
+          <li><strong>Kein Upload:</strong> Kein Kamerabild, kein Ton und kein Video verlässt jemals dieses iPad oder diesen Computer.</li>
+          <li><strong>Keine Cloud &amp; keine KI:</strong> Der Greenscreen-Effekt rechnet direkt im Browser – Pixel für Pixel.</li>
+          <li><strong>Technisch abgesichert:</strong> Eine eingebaute Browser-Sperre (<code>connect-src 'none'</code>) blockiert alle Verbindungen nach außen.</li>
+          <li><strong>Du entscheidest:</strong> Erst wenn du auf <em>„Video auf diesem Gerät speichern“</em> klickst, wird dein Video lokal gesichert.</li>
+        </ul>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary btn-lg" data-close-modal="privacyModal">Super, verstanden!</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       MODAL: AUFNAHME-VORSCHAU (Recording Preview)
+       ========================================================= -->
+  <div id="recordingModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="recordingModalTitle" hidden>
+    <div class="modal-card modal-card-wide">
+      <div class="modal-header">
+        <div>
+          <h2 id="recordingModalTitle">🎬 Dein Wetterbericht ist fertig!</h2>
+          <p id="recordingDurationText" class="modal-subtitle">Dauer: 00:00</p>
+        </div>
+        <button type="button" class="modal-close" id="closeRecordingModalBtn" aria-label="Schließen">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="preview-video-wrap">
+          <video id="previewVideo" class="preview-video" controls playsinline></video>
+        </div>
+        <p class="ipad-save-hint">
+          💡 <strong>Tipp fürs iPad:</strong> Nach dem Speichern findest du dein Video in der App <em>„Dateien“</em> unter <em>„Downloads“</em>.
+        </p>
+      </div>
+      <div class="modal-footer modal-footer-actions">
+        <button type="button" class="btn btn-secondary btn-lg" id="recordAgainBtn">
+          🔄 Neu aufnehmen
+        </button>
+        <button type="button" class="btn btn-success btn-lg" id="saveVideoBtn">
+          💾 Video auf diesem Gerät speichern
+        </button>
+      </div>
+    </div>
+  </div>
+</body>
+</html>
