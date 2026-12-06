@@ -7,6 +7,7 @@
   <title>Class 4 TV Weather Studio</title>
   <link rel="stylesheet" href="styles.css">
   <script src="js/weather-data.js" defer></script>
+  <script src="js/speech.js" defer></script>
   <script src="js/chroma-key.js" defer></script>
   <script src="js/studio-renderer.js" defer></script>
   <script src="js/recorder.js" defer></script>
@@ -116,11 +117,16 @@
         <div class="card-header planner-header">
           <div>
             <h3 class="card-title">📅 Dein Wochenwetter (Monday – Sunday)</h3>
-            <p class="card-hint">Tippe einen Wochentag an und wähle unten das passende Wetter.</p>
+            <p class="card-hint">Tippe einen Wochentag an und wähle <strong>1 bis 3 Wetter-Wörter</strong> – mehrere Wörter werden automatisch mit <strong>and</strong> verbunden.</p>
           </div>
-          <button type="button" class="btn btn-ghost btn-sm" id="randomForecastBtn" title="Zufälliges Wochenwetter">
-            🎲 Zufalls-Wetter
-          </button>
+          <div class="planner-header-actions">
+            <button type="button" class="btn btn-chip btn-chip-accent" id="openSpeechStep1Btn">
+              🔊 Aussprache üben
+            </button>
+            <button type="button" class="btn btn-ghost btn-sm" id="randomForecastBtn" title="Zufälliges Wochenwetter">
+              🎲 Zufalls-Wetter
+            </button>
+          </div>
         </div>
 
         <div id="dayCardsGrid" class="day-cards-grid" role="listbox" aria-label="Wochentage">
@@ -130,9 +136,14 @@
         <div class="weather-picker-panel">
           <div class="weather-picker-header">
             <span class="picker-badge" id="selectedDayBadge">Monday</span>
-            <span class="picker-prompt">Wähle das Wetter für diesen Tag:</span>
+            <span class="picker-count-pill" id="selectedDayCountPill">1 / 3 gewählt</span>
+            <span class="picker-prompt">Tippe 1–3 Wetter-Wörter an (werden mit <strong>and</strong> verbunden):</span>
+            <button type="button" class="btn btn-chip picker-speak-btn" id="speakSelectedDayBtn" title="Ausgewählten Tag auf Englisch anhören">
+              🔊 Tag anhören
+            </button>
           </div>
-          <div id="weatherButtonsGrid" class="weather-buttons-grid" role="radiogroup" aria-label="Wetter auswählen">
+          <div class="picker-live-sentence" id="pickerLiveSentence">On Monday, it will be sunny and warm.</div>
+          <div id="weatherButtonsGrid" class="weather-buttons-grid" role="group" aria-label="Wetter auswählen (1 bis 3)">
             <!-- Populated by app.js -->
           </div>
         </div>
@@ -159,21 +170,98 @@
         </button>
       </div>
 
-      <!-- Kid-friendly educational explanation card -->
+      <!-- Kid-friendly educational explanation card + Interactive 2-Layer Cutout Demo -->
       <details class="trick-info-card" open>
         <summary class="trick-info-summary">
           <span class="trick-icon" aria-hidden="true">💡</span>
-          <span>Wie funktioniert der Trick? (Keine KI, keine Zauberei!)</span>
+          <span>Wie funktioniert der Trick? (Keine KI, keine Zauberei – 2 Bilder übereinander!)</span>
           <span class="trick-chevron" aria-hidden="true">▾</span>
         </summary>
         <div class="trick-info-body">
           <p>
             Dein Gerät prüft jeden einzelnen Bildpunkt (Pixel). Du wählst eine
-            <strong>Geheimfarbe (den Chroma-Key)</strong> – zum Beispiel deine Wand.
-            Überall, wo der Computer diese Farbe sieht, macht er das Bild durchsichtig,
-            sodass dahinter das Fernsehstudio erscheint!
-            <strong>Probier aus, was passiert, wenn du etwas in der gleichen Farbe trägst.</strong>
+            <strong>Geheimfarbe (den Chroma-Key)</strong> – zum Beispiel deine grüne Wand.
+            Zuerst <strong>schneidet</strong> der Computer überall dort, wo er diese Farbe sieht, das Bild durchsichtig aus.
+            Danach <strong>legt er dein ausgeschnittenes Bild einfach auf das TV-Studio-Bild</strong>!
           </p>
+
+          <!-- Interactive 2-Image Layering Mini-Lab -->
+          <div class="cutout-demo" id="cutoutDemo" data-phase="separate">
+            <div class="cutout-demo-top">
+              <strong class="cutout-demo-title">✂️ Probier es erst im Mini-Beispiel aus:</strong>
+              <div class="cutout-step-btns" role="radiogroup" aria-label="Greenscreen-Schritte ausprobieren">
+                <button type="button" class="cutout-step-btn is-active" data-demo-phase="separate" id="demoPhaseSeparateBtn">
+                  1. Zwei Bilder
+                </button>
+                <button type="button" class="cutout-step-btn" data-demo-phase="cutout" id="demoPhaseCutoutBtn">
+                  2. ✂️ Grün ausschneiden
+                </button>
+                <button type="button" class="cutout-step-btn" data-demo-phase="overlay" id="demoPhaseOverlayBtn">
+                  3. 🖼️ Auf Studio legen
+                </button>
+              </div>
+            </div>
+
+            <div class="cutout-stage" aria-live="polite">
+              <!-- Layer 2: Background (TV Studio) -->
+              <div class="cutout-card cutout-bg-card">
+                <span class="cutout-card-tag">Bild 2: Hintergrund (TV-Studio)</span>
+                <div class="cutout-img-box cutout-studio-box">
+                  <img src="assets/studio_bg.jpg" alt="TV-Studio Hintergrund">
+                </div>
+              </div>
+
+              <div class="cutout-plus" aria-hidden="true">+</div>
+
+              <!-- Layer 1: Foreground (Kid Reporter before Green Wall) -->
+              <div class="cutout-card cutout-fg-card" id="cutoutFgCard">
+                <span class="cutout-card-tag" id="cutoutFgTag">Bild 1: Du vor grüner Wand</span>
+                <div class="cutout-img-box cutout-fg-box" id="cutoutFgBox">
+                  <!-- Crisp inline SVG weather reporter -->
+                  <svg class="cutout-reporter-svg" viewBox="0 0 240 150" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Wetter-Reporter vor einer grünen Wand">
+                    <!-- Green wall background (disappears in phase 2 & 3!) -->
+                    <rect class="demo-green-wall" x="0" y="0" width="240" height="150" fill="#24AF4A"/>
+                    <!-- Kid Reporter Figure -->
+                    <g class="demo-reporter-body">
+                      <!-- Shoulders / Sweater -->
+                      <path class="demo-sweater" d="M68 150 C70 112, 86 96, 120 96 C154 96, 170 112, 172 150 Z" fill="#EF4444" stroke="#1E293B" stroke-width="3"/>
+                      <!-- Collar -->
+                      <path d="M106 96 L120 110 L134 96" fill="#FFFFFF" stroke="#1E293B" stroke-width="2.5" stroke-linejoin="round"/>
+                      <!-- Neck -->
+                      <rect x="111" y="80" width="18" height="20" rx="6" fill="#FDBA8C" stroke="#1E293B" stroke-width="2.5"/>
+                      <!-- Hair back -->
+                      <circle cx="120" cy="54" r="30" fill="#78350F"/>
+                      <!-- Head -->
+                      <circle cx="120" cy="58" r="26" fill="#FDBA8C" stroke="#1E293B" stroke-width="2.5"/>
+                      <!-- Hair fringe -->
+                      <path d="M94 52 C98 28, 142 28, 146 52 C138 42, 106 42, 94 52 Z" fill="#78350F" stroke="#1E293B" stroke-width="2"/>
+                      <!-- Eyes -->
+                      <circle cx="110" cy="57" r="3.2" fill="#1E293B"/>
+                      <circle cx="130" cy="57" r="3.2" fill="#1E293B"/>
+                      <circle cx="111" cy="56" r="1" fill="#FFFFFF"/>
+                      <circle cx="131" cy="56" r="1" fill="#FFFFFF"/>
+                      <!-- Happy Smile -->
+                      <path d="M111 69 Q120 77 129 69" fill="none" stroke="#1E293B" stroke-width="2.8" stroke-linecap="round"/>
+                      <!-- Microphone in hand -->
+                      <line x1="150" y1="126" x2="142" y2="100" stroke="#334155" stroke-width="5" stroke-linecap="round"/>
+                      <circle cx="140" cy="95" r="8" fill="#1E293B" stroke="#94A3B8" stroke-width="2"/>
+                      <circle cx="151" cy="127" r="8" fill="#FDBA8C" stroke="#1E293B" stroke-width="2.2"/>
+                    </g>
+                  </svg>
+                </div>
+              </div>
+            </div>
+
+            <div class="cutout-demo-footer">
+              <p class="cutout-demo-caption" id="cutoutDemoCaption">
+                <strong>Schritt 1:</strong> Wir haben zwei getrennte Bilder – links das TV-Studio und rechts dich vor der grünen Wand.
+              </p>
+              <label class="cutout-sweater-toggle" for="demoGreenSweaterToggle">
+                <input type="checkbox" id="demoGreenSweaterToggle">
+                <span>👕 Grünen Pulli anziehen (Was passiert dann?)</span>
+              </label>
+            </div>
+          </div>
         </div>
       </details>
 
@@ -313,6 +401,9 @@
       <div class="studio-topbar">
         <h2 id="step3Heading" class="section-title studio-title">3. TV-Studio <span class="en-sub">Live Weather Forecast</span></h2>
         <div class="studio-quick-actions">
+          <button type="button" class="btn btn-chip btn-chip-accent" id="openSpeechStep3Btn">
+            🔊 Aussprache üben
+          </button>
           <button type="button" class="btn btn-chip" id="studioTextModeToggle">
             💬 Anzeige: <strong id="studioTextModeLabel">Wort</strong>
           </button>
@@ -408,6 +499,80 @@
         <button type="button" class="btn btn-success btn-lg" id="saveVideoBtn">
           💾 Video auf diesem Gerät speichern
         </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       MODAL: AUSSPRACHE-TRAINER (100 % lokale Sprachausgabe)
+       ========================================================= -->
+  <div id="speechModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="speechModalTitle" hidden>
+    <div class="modal-card modal-card-wide speech-modal-card">
+      <div class="modal-header">
+        <div>
+          <h2 id="speechModalTitle">🔊 Aussprache üben (Hör-Trainer)</h2>
+          <p class="modal-subtitle">Tippe Wörter oder Sätze an und sprich sie vor dem Filmen laut nach!</p>
+        </div>
+        <button type="button" class="modal-close" data-close-modal="speechModal" aria-label="Schließen">✕</button>
+      </div>
+      <div class="modal-body speech-modal-body">
+        <div class="speech-toolbar">
+          <div class="speech-speed-group" role="radiogroup" aria-label="Sprechtempo wählen">
+            <button type="button" class="pill-btn is-active" id="speechSlowBtn" data-speech-speed="slow">
+              🐢 Langsam üben
+            </button>
+            <button type="button" class="pill-btn" id="speechNormalBtn" data-speech-speed="normal">
+              🐇 Normales Tempo
+            </button>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" id="speechStopBtn">
+            ⏹️ Stopp
+          </button>
+        </div>
+
+        <div id="speechUnsupportedHint" class="speech-unsupported-hint" hidden>
+          Dein Browser unterstützt leider keine eingebaute Sprachausgabe.
+        </div>
+
+        <!-- Section 1: Planned 7-day forecast -->
+        <div class="speech-section">
+          <div class="speech-section-head">
+            <h3>📅 Dein eigener Wochenbericht</h3>
+            <button type="button" class="btn btn-primary btn-sm" id="speakWholeWeekBtn">
+              ▶️ Ganze Woche anhören
+            </button>
+          </div>
+          <div id="speechWeekList" class="speech-week-list">
+            <!-- Populated by app.js -->
+          </div>
+        </div>
+
+        <!-- Section 2: All 12 Weather Words -->
+        <div class="speech-section">
+          <div class="speech-section-head">
+            <h3>🌦️ Alle 12 Wetter-Wörter</h3>
+          </div>
+          <div id="speechWordsGrid" class="speech-words-grid">
+            <!-- Populated by app.js -->
+          </div>
+        </div>
+
+        <!-- Section 3: Greetings, Tips & Goodbyes from Class 4 worksheet -->
+        <div class="speech-section">
+          <div class="speech-section-head">
+            <h3>🎙️ Begrüßung, Profi-Tipps &amp; Verabschiedung</h3>
+          </div>
+          <div id="speechPhrasesList" class="speech-phrases-list">
+            <!-- Populated by app.js -->
+          </div>
+        </div>
+
+        <p class="speech-privacy-note">
+          🔒 <strong>100 % lokal:</strong> Die Aussprache nutzt direkt die eingebaute Stimme deines iPads oder Computers – es werden keine Daten ins Internet gesendet.
+        </p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary btn-lg" data-close-modal="speechModal">Fertig geübt!</button>
       </div>
     </div>
   </div>

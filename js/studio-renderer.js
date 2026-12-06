@@ -270,13 +270,80 @@
     }
   };
 
+  StudioRenderer.prototype._drawWeatherIcon = function (ctx, weatherObj, cx, cy, size) {
+    var icon = this.assets.icons[weatherObj.id];
+    if (icon) {
+      ctx.drawImage(icon, cx - size * 0.5, cy - size * 0.5, size, size);
+    } else {
+      ctx.font = Math.round(size * 0.6) + 'px ' + FONT_STACK;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(weatherObj.emoji, cx, cy + 2);
+    }
+  };
+
+  StudioRenderer.prototype._drawMultiBadge = function (ctx, weatherObjs, cx, cy, heroMode) {
+    var count = weatherObjs.length;
+    var primaryColor = (weatherObjs[0] && weatherObjs[0].color) || '#FACC15';
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(15, 23, 42, 0.42)';
+    ctx.shadowBlur = 18;
+    ctx.shadowOffsetY = 6;
+
+    if (count === 1) {
+      var r = heroMode ? 72 : 60;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
+      ctx.fill();
+      ctx.lineWidth = heroMode ? 5 : 4.5;
+      ctx.strokeStyle = heroMode ? '#FACC15' : primaryColor;
+      ctx.stroke();
+      ctx.restore();
+
+      this._drawWeatherIcon(ctx, weatherObjs[0], cx, cy, heroMode ? 108 : 92);
+      return;
+    }
+
+    var pillW = count === 2 ? (heroMode ? 204 : 214) : (heroMode ? 228 : 292);
+    var pillH = count === 2 ? (heroMode ? 112 : 114) : (heroMode ? 100 : 106);
+    var px = cx - pillW * 0.5;
+    var py = cy - pillH * 0.5;
+
+    roundRectPath(ctx, px, py, pillW, pillH, pillH * 0.5);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
+    ctx.fill();
+    ctx.lineWidth = heroMode ? 4.5 : 4;
+    ctx.strokeStyle = heroMode ? '#FACC15' : primaryColor;
+    ctx.stroke();
+    ctx.restore();
+
+    var iconSize = count === 2 ? (heroMode ? 76 : 78) : (heroMode ? 62 : 72);
+    var spacing = count === 2 ? (heroMode ? 90 : 94) : (heroMode ? 70 : 88);
+    var startX = cx - spacing * (count - 1) * 0.5;
+
+    for (var i = 0; i < count; i++) {
+      this._drawWeatherIcon(ctx, weatherObjs[i], startX + i * spacing, cy, iconSize);
+      if (i < count - 1) {
+        ctx.save();
+        ctx.fillStyle = '#94A3B8';
+        ctx.font = '800 ' + (count === 2 ? '20px ' : '16px ') + FONT_STACK;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('+', startX + (i + 0.5) * spacing, cy + 1);
+        ctx.restore();
+      }
+    }
+  };
+
   StudioRenderer.prototype._drawMonitorPanel = function (ctx, t) {
     var Data = WeatherStudio.Data;
     var s = this.state;
     var dayObj = Data.getDayById(s.activeDay);
-    var weatherId = s.forecast[dayObj.id] || 'sunny';
-    var weatherObj = Data.getWeatherById(weatherId);
-    var forecastText = Data.formatForecastText(dayObj, weatherObj, s.textMode);
+    var weatherObjs = Data.getWeathersForDay(s.forecast, dayObj.id);
+    var weatherPhrase = Data.formatWeatherPhrase(weatherObjs);
+    var forecastText = Data.formatForecastText(dayObj, weatherObjs, s.textMode);
 
     var mx = 520;
     var my = 78;
@@ -353,33 +420,11 @@
         ctx.fillText(chipText, sx + sw - chipW * 0.5 - 14, sy + 28);
       }
 
-      // Floating gently bobbing active-day weather badge over the map
+      // Floating gently bobbing active-day weather badge (1–3 icons) over the map
       var bob = Math.sin(t * 2.8) * 6;
       var badgeCX = sx + sw * 0.5;
       var badgeCY = sy + topH * 0.43 + bob;
-
-      ctx.save();
-      ctx.shadowColor = 'rgba(15, 23, 42, 0.45)';
-      ctx.shadowBlur = 18;
-      ctx.shadowOffsetY = 6;
-      ctx.beginPath();
-      ctx.arc(badgeCX, badgeCY, 60, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
-      ctx.fill();
-      ctx.lineWidth = 4.5;
-      ctx.strokeStyle = weatherObj.color || '#FACC15';
-      ctx.stroke();
-      ctx.restore();
-
-      var activeIcon = this.assets.icons[weatherObj.id];
-      if (activeIcon) {
-        ctx.drawImage(activeIcon, badgeCX - 46, badgeCY - 46, 92, 92);
-      } else {
-        ctx.font = '48px ' + FONT_STACK;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(weatherObj.emoji, badgeCX, badgeCY + 2);
-      }
+      this._drawMultiBadge(ctx, weatherObjs, badgeCX, badgeCY, false);
 
       // Bold readable forecast text pill at bottom of map
       var pillH = 48;
@@ -394,7 +439,7 @@
       ctx.stroke();
 
       ctx.fillStyle = '#FFFFFF';
-      ctx.font = '800 26px ' + FONT_STACK;
+      ctx.font = (forecastText.length > 44 ? '800 21px ' : '800 25px ') + FONT_STACK;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(forecastText, sx + sw * 0.5, pillY + pillH * 0.5 + 1, pillW - 24);
@@ -419,29 +464,13 @@
       ctx.fill();
 
       var heroBob = Math.sin(t * 2.8) * 6;
-      var iconCX = sx + 135;
+      var iconCX = weatherObjs.length === 1 ? sx + 130 : sx + 145;
       var iconCY = sy + heroH * 0.5 + heroBob;
-
-      ctx.save();
-      ctx.shadowColor = 'rgba(15, 23, 42, 0.3)';
-      ctx.shadowBlur = 18;
-      ctx.beginPath();
-      ctx.arc(iconCX, iconCY, 76, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
-      ctx.fill();
-      ctx.lineWidth = 5;
-      ctx.strokeStyle = '#FACC15';
-      ctx.stroke();
-      ctx.restore();
-
-      var heroIcon = this.assets.icons[weatherObj.id];
-      if (heroIcon) {
-        ctx.drawImage(heroIcon, iconCX - 58, iconCY - 58, 116, 116);
-      }
+      this._drawMultiBadge(ctx, weatherObjs, iconCX, iconCY, true);
 
       // Hero text on right
-      var tx = sx + 242;
-      var maxTW = sw - 266;
+      var tx = weatherObjs.length === 1 ? sx + 236 : sx + 276;
+      var maxTW = sx + sw - tx - 20;
 
       // Day pill
       roundRectPath(ctx, tx, sy + 44, 170, 36, 18);
@@ -455,15 +484,15 @@
 
       // Main forecast text
       ctx.fillStyle = '#FFFFFF';
-      ctx.font = '800 34px ' + FONT_STACK;
+      ctx.font = (forecastText.length > 36 ? '800 26px ' : '800 32px ') + FONT_STACK;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       ctx.fillText(forecastText, tx, sy + heroH * 0.54, maxTW);
 
       // Secondary subtitle
       ctx.fillStyle = '#E0F2FE';
-      ctx.font = '600 20px ' + FONT_STACK;
-      ctx.fillText('Weather Forecast  \u2022  ' + weatherObj.label.toUpperCase(), tx, sy + heroH * 0.77, maxTW);
+      ctx.font = '600 18px ' + FONT_STACK;
+      ctx.fillText('Weather Forecast  \u2022  ' + weatherPhrase.toUpperCase(), tx, sy + heroH * 0.77, maxTW);
 
       // Enlarged 7-day forecast cards
       this._drawWeekStrip(ctx, sx, sy + heroH, sw, weekH, true);
@@ -493,8 +522,7 @@
 
     for (var i = 0; i < count; i++) {
       var d = Data.DAYS[i];
-      var wId = s.forecast[d.id] || 'sunny';
-      var wObj = Data.getWeatherById(wId);
+      var wObjs = Data.getWeathersForDay(s.forecast, d.id);
       var isActive = d.id === s.activeDay;
 
       var cx = x + padX + i * (cardW + gap);
@@ -520,23 +548,37 @@
       ctx.font = (isActive ? '800 ' : '700 ') + (largeMode ? '19px ' : '16px ') + FONT_STACK;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(d.short.toUpperCase(), cx + cardW * 0.5, cy + (largeMode ? 26 : 20));
+      ctx.fillText(d.short.toUpperCase(), cx + cardW * 0.5, cy + (largeMode ? 24 : 18));
 
-      // Weather SVG icon
-      var icon = this.assets.icons[wObj.id];
-      var iconSize = largeMode ? (isActive ? 74 : 66) : (isActive ? 56 : 50);
-      var iconY = cy + (largeMode ? ch * 0.5 - iconSize * 0.45 : ch * 0.5 - iconSize * 0.44);
-      if (icon) {
-        ctx.drawImage(icon, cx + (cardW - iconSize) * 0.5, iconY, iconSize, iconSize);
+      // Weather SVG icon(s) (1, 2, or 3)
+      var midX = cx + cardW * 0.5;
+      var midY = cy + ch * 0.51;
+      if (wObjs.length === 1) {
+        var singleSize = largeMode ? (isActive ? 70 : 62) : (isActive ? 54 : 48);
+        this._drawWeatherIcon(ctx, wObjs[0], midX, midY, singleSize);
+      } else if (wObjs.length === 2) {
+        var pairSize = largeMode ? 44 : 38;
+        var pairOffset = largeMode ? 21 : 18;
+        this._drawWeatherIcon(ctx, wObjs[0], midX - pairOffset, midY, pairSize);
+        this._drawWeatherIcon(ctx, wObjs[1], midX + pairOffset, midY, pairSize);
       } else {
-        ctx.font = (largeMode ? '38px ' : '30px ') + FONT_STACK;
-        ctx.fillText(wObj.emoji, cx + cardW * 0.5, cy + ch * 0.52);
+        var triSize = largeMode ? 36 : 30;
+        var triOffsetX = largeMode ? 19 : 16;
+        var triOffsetY = largeMode ? 15 : 12;
+        this._drawWeatherIcon(ctx, wObjs[0], midX - triOffsetX, midY - triOffsetY * 0.7, triSize);
+        this._drawWeatherIcon(ctx, wObjs[1], midX + triOffsetX, midY - triOffsetY * 0.7, triSize);
+        this._drawWeatherIcon(ctx, wObjs[2], midX, midY + triOffsetY, triSize);
       }
 
-      // Weather word
+      // Compact weather label(s)
+      var compactLabel = wObjs
+        .map(function (w) {
+          return w.label;
+        })
+        .join(' & ');
       ctx.fillStyle = isActive ? '#FFFFFF' : '#94A3B8';
-      ctx.font = (isActive ? '700 ' : '600 ') + (largeMode ? '15px ' : '13px ') + FONT_STACK;
-      ctx.fillText(wObj.label, cx + cardW * 0.5, cy + ch - (largeMode ? 22 : 16), cardW - 8);
+      ctx.font = (isActive ? '700 ' : '600 ') + (largeMode ? '14px ' : '12px ') + FONT_STACK;
+      ctx.fillText(compactLabel, midX, cy + ch - (largeMode ? 20 : 14), cardW - 8);
     }
   };
 
@@ -696,8 +738,8 @@
     var Data = WeatherStudio.Data;
     var s = this.state;
     var dayObj = Data.getDayById(s.activeDay);
-    var weatherObj = Data.getWeatherById(s.forecast[dayObj.id] || 'sunny');
-    var tickerText = 'Weekly Weather Forecast  \u2022  ' + Data.formatForecastText(dayObj, weatherObj, s.textMode);
+    var weatherObjs = Data.getWeathersForDay(s.forecast, dayObj.id);
+    var tickerText = 'Weekly Weather Forecast  \u2022  ' + Data.formatForecastText(dayObj, weatherObjs, s.textMode);
 
     var ty = 656;
     var th = 64;

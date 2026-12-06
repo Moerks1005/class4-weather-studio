@@ -48,6 +48,7 @@
   function initApp() {
     var WS = window.WeatherStudio || {};
     var Data = WS.Data;
+    var Speech = WS.Speech || null;
     var ChromaKeyProcessor = WS.ChromaKeyProcessor;
     var StudioRenderer = WS.StudioRenderer;
     var StudioRecorder = WS.StudioRecorder;
@@ -62,6 +63,11 @@
 
     var saved = loadSavedPrefs();
 
+    var initialForecast = {};
+    Data.DAYS.forEach(function (d) {
+      initialForecast[d.id] = Data.normalizeDayWeathers(Data.DEFAULT_FORECAST[d.id]);
+    });
+
     var state = {
       step: 1,
       mapId: typeof saved.mapId === 'string' ? saved.mapId : 'uk',
@@ -69,9 +75,10 @@
       stationName: typeof saved.stationName === 'string' && saved.stationName.trim()
         ? saved.stationName
         : 'CLASS 4 WEATHER NEWS',
-      forecast: Object.assign({}, Data.DEFAULT_FORECAST),
+      forecast: initialForecast,
       plannerDay: 'mon',
       activeDay: 'mon',
+      speechSlow: true,
 
       // Chroma-Key settings
       chromaEnabled: typeof saved.chromaEnabled === 'boolean' ? saved.chromaEnabled : true,
@@ -130,10 +137,21 @@
       stationNameInput: document.getElementById('stationNameInput'),
       dayCardsGrid: document.getElementById('dayCardsGrid'),
       selectedDayBadge: document.getElementById('selectedDayBadge'),
+      selectedDayCountPill: document.getElementById('selectedDayCountPill'),
+      pickerLiveSentence: document.getElementById('pickerLiveSentence'),
+      speakSelectedDayBtn: document.getElementById('speakSelectedDayBtn'),
       weatherButtonsGrid: document.getElementById('weatherButtonsGrid'),
+      openSpeechStep1Btn: document.getElementById('openSpeechStep1Btn'),
       randomForecastBtn: document.getElementById('randomForecastBtn'),
       toStep2TopBtn: document.getElementById('toStep2TopBtn'),
       toStep2Btn: document.getElementById('toStep2Btn'),
+
+      // Interactive 2-Image Cutout Demo (Step 2)
+      cutoutDemo: document.getElementById('cutoutDemo'),
+      cutoutStepBtns: document.querySelectorAll('[data-demo-phase]'),
+      cutoutFgTag: document.getElementById('cutoutFgTag'),
+      cutoutDemoCaption: document.getElementById('cutoutDemoCaption'),
+      demoGreenSweaterToggle: document.getElementById('demoGreenSweaterToggle'),
 
       // Shared stage & Step 2
       labStageSlot: document.getElementById('labStageSlot'),
@@ -171,6 +189,7 @@
       toStep3Btn: document.getElementById('toStep3Btn'),
 
       // Step 3
+      openSpeechStep3Btn: document.getElementById('openSpeechStep3Btn'),
       studioTextModeToggle: document.getElementById('studioTextModeToggle'),
       studioTextModeLabel: document.getElementById('studioTextModeLabel'),
       studioSwitchCamBtn: document.getElementById('studioSwitchCamBtn'),
@@ -189,7 +208,18 @@
       previewVideo: document.getElementById('previewVideo'),
       saveVideoBtn: document.getElementById('saveVideoBtn'),
       recordAgainBtn: document.getElementById('recordAgainBtn'),
-      closeRecordingModalBtn: document.getElementById('closeRecordingModalBtn')
+      closeRecordingModalBtn: document.getElementById('closeRecordingModalBtn'),
+
+      // Speech Trainer Modal
+      speechModal: document.getElementById('speechModal'),
+      speechSlowBtn: document.getElementById('speechSlowBtn'),
+      speechNormalBtn: document.getElementById('speechNormalBtn'),
+      speechStopBtn: document.getElementById('speechStopBtn'),
+      speechUnsupportedHint: document.getElementById('speechUnsupportedHint'),
+      speakWholeWeekBtn: document.getElementById('speakWholeWeekBtn'),
+      speechWeekList: document.getElementById('speechWeekList'),
+      speechWordsGrid: document.getElementById('speechWordsGrid'),
+      speechPhrasesList: document.getElementById('speechPhrasesList')
     };
 
     // Runtime instances
@@ -366,6 +396,7 @@
       savePrefs(state);
       updateTextModeUI();
       renderDayCards();
+      renderWeatherPicker();
       syncEngineState();
     }
 
@@ -382,59 +413,117 @@
       syncEngineState();
     });
 
+    function speakText(text) {
+      if (!Speech || !Speech.isSupported()) {
+        showGlobalBanner('Dein Browser unterstützt leider keine eingebaute Sprachausgabe.', 'error');
+        return;
+      }
+      Speech.speak(text, { slow: state.speechSlow });
+    }
+
     function renderDayCards() {
       els.dayCardsGrid.innerHTML = '';
       Data.DAYS.forEach(function (dayObj) {
-        var weatherId = state.forecast[dayObj.id] || 'sunny';
-        var weatherObj = Data.getWeatherById(weatherId) || Data.WEATHERS[0];
+        var weatherObjs = Data.getWeathersForDay(state.forecast, dayObj.id);
         var isSelected = state.plannerDay === dayObj.id;
 
-        var btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'day-card' + (isSelected ? ' is-selected' : '');
-        btn.setAttribute('role', 'option');
-        btn.setAttribute('aria-selected', String(isSelected));
+        var card = document.createElement('div');
+        card.className = 'day-card' + (isSelected ? ' is-selected' : '');
+        card.setAttribute('role', 'option');
+        card.setAttribute('tabindex', '0');
+        card.setAttribute('aria-selected', String(isSelected));
 
-        var previewText = Data.formatForecastText(dayObj, weatherObj, state.textMode);
+        var previewText = Data.formatForecastText(dayObj, weatherObjs, state.textMode);
+        var iconsHtml = weatherObjs
+          .map(function (w) {
+            return '<span class="day-card-mini-icon">' + w.svg + '</span>';
+          })
+          .join('');
 
-        btn.innerHTML =
-          '<span class="day-card-name">' + dayObj.full + '</span>' +
-          '<span class="day-card-icon">' + weatherObj.svg + '</span>' +
+        card.innerHTML =
+          '<div class="day-card-top">' +
+            '<span class="day-card-name">' + dayObj.full + '</span>' +
+            '<button type="button" class="day-card-speak" aria-label="' + dayObj.full + ' anhören" title="Anhören">🔊</button>' +
+          '</div>' +
+          '<span class="day-card-icons count-' + weatherObjs.length + '">' + iconsHtml + '</span>' +
           '<span class="day-card-preview">' + previewText + '</span>';
 
-        btn.addEventListener('click', function () {
+        var speakBtn = card.querySelector('.day-card-speak');
+        if (speakBtn) {
+          speakBtn.addEventListener('click', function (ev) {
+            ev.stopPropagation();
+            var spokenText = Data.formatForecastText(dayObj, weatherObjs, 'sentence');
+            speakText(spokenText);
+          });
+        }
+
+        function selectThisDay() {
           state.plannerDay = dayObj.id;
           state.activeDay = dayObj.id;
           renderDayCards();
           renderWeatherPicker();
           syncEngineState();
+        }
+
+        card.addEventListener('click', selectThisDay);
+        card.addEventListener('keydown', function (ev) {
+          if (ev.key === 'Enter' || ev.key === ' ') {
+            ev.preventDefault();
+            selectThisDay();
+          }
         });
 
-        els.dayCardsGrid.appendChild(btn);
+        els.dayCardsGrid.appendChild(card);
       });
     }
 
     function renderWeatherPicker() {
       var selectedDayObj = Data.getDayById(state.plannerDay) || Data.DAYS[0];
-      var currentWeatherId = state.forecast[selectedDayObj.id] || 'sunny';
+      var currentIds = Data.normalizeDayWeathers(state.forecast[selectedDayObj.id]);
+      state.forecast[selectedDayObj.id] = currentIds;
+      var currentWeathers = Data.getWeathersForDay(state.forecast, selectedDayObj.id);
+
       els.selectedDayBadge.textContent = selectedDayObj.full;
+      if (els.selectedDayCountPill) {
+        els.selectedDayCountPill.textContent = currentIds.length + ' / ' + Data.MAX_WEATHERS_PER_DAY + ' gewählt';
+      }
+      if (els.pickerLiveSentence) {
+        els.pickerLiveSentence.textContent = Data.formatForecastText(selectedDayObj, currentWeathers, state.textMode);
+      }
 
       els.weatherButtonsGrid.innerHTML = '';
       Data.WEATHERS.forEach(function (weatherObj) {
-        var isSelected = currentWeatherId === weatherObj.id;
+        var idx = currentIds.indexOf(weatherObj.id);
+        var isSelected = idx !== -1;
         var btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'weather-btn' + (isSelected ? ' is-selected' : '');
         btn.style.background = weatherObj.bg || '#ffffff';
-        btn.setAttribute('role', 'radio');
-        btn.setAttribute('aria-checked', String(isSelected));
+        btn.setAttribute('aria-pressed', String(isSelected));
+
+        var orderBadge = isSelected
+          ? '<span class="weather-btn-order" aria-hidden="true">' + (idx + 1) + '</span>'
+          : '';
 
         btn.innerHTML =
+          orderBadge +
           '<span class="weather-btn-icon">' + weatherObj.svg + '</span>' +
           '<span class="weather-btn-label">' + weatherObj.label + '</span>';
 
         btn.addEventListener('click', function () {
-          state.forecast[selectedDayObj.id] = weatherObj.id;
+          var nextIds = currentIds.slice();
+          var pos = nextIds.indexOf(weatherObj.id);
+          if (pos !== -1) {
+            if (nextIds.length > 1) {
+              nextIds.splice(pos, 1);
+            }
+          } else {
+            if (nextIds.length >= Data.MAX_WEATHERS_PER_DAY) {
+              nextIds.shift();
+            }
+            nextIds.push(weatherObj.id);
+          }
+          state.forecast[selectedDayObj.id] = nextIds;
           renderDayCards();
           renderWeatherPicker();
           renderStudioDayButtons();
@@ -445,11 +534,26 @@
       });
     }
 
+    if (els.speakSelectedDayBtn) {
+      els.speakSelectedDayBtn.addEventListener('click', function () {
+        var dayObj = Data.getDayById(state.plannerDay) || Data.DAYS[0];
+        var wObjs = Data.getWeathersForDay(state.forecast, dayObj.id);
+        speakText(Data.formatForecastText(dayObj, wObjs, 'sentence'));
+      });
+    }
+
     els.randomForecastBtn.addEventListener('click', function () {
       var ids = Data.WEATHERS.map(function (w) { return w.id; });
       Data.DAYS.forEach(function (dayObj) {
-        var pick = ids[Math.floor(Math.random() * ids.length)];
-        state.forecast[dayObj.id] = pick;
+        var count = Math.random() < 0.55 ? 2 : 1;
+        var chosen = [];
+        while (chosen.length < count) {
+          var pick = ids[Math.floor(Math.random() * ids.length)];
+          if (chosen.indexOf(pick) === -1) {
+            chosen.push(pick);
+          }
+        }
+        state.forecast[dayObj.id] = chosen;
       });
       renderDayCards();
       renderWeatherPicker();
@@ -810,8 +914,7 @@
     function renderStudioDayButtons() {
       els.studioDayButtons.innerHTML = '';
       Data.DAYS.forEach(function (dayObj) {
-        var weatherId = state.forecast[dayObj.id] || 'sunny';
-        var weatherObj = Data.getWeatherById(weatherId) || Data.WEATHERS[0];
+        var weatherObjs = Data.getWeathersForDay(state.forecast, dayObj.id);
         var isActive = state.activeDay === dayObj.id;
 
         var btn = document.createElement('button');
@@ -820,8 +923,10 @@
         btn.setAttribute('role', 'radio');
         btn.setAttribute('aria-checked', String(isActive));
 
+        var emojis = weatherObjs.map(function (w) { return w.emoji; }).join('');
+
         btn.innerHTML =
-          '<span class="studio-day-emoji" aria-hidden="true">' + weatherObj.emoji + '</span>' +
+          '<span class="studio-day-emoji" aria-hidden="true">' + emojis + '</span>' +
           '<span class="studio-day-short">' + dayObj.short + '</span>';
 
         btn.addEventListener('click', function () {
@@ -1020,15 +1125,249 @@
     els.recordAgainBtn.addEventListener('click', closeRecordingPreviewAndReset);
     els.closeRecordingModalBtn.addEventListener('click', closeRecordingPreviewAndReset);
 
+    // -----------------------------------------------------------------------
+    // Interactive 2-Image Cutout Demo (Step 2)
+    // -----------------------------------------------------------------------
+    var cutoutPhase = 'separate';
+
+    function updateCutoutDemoUI() {
+      if (!els.cutoutDemo) return;
+      var greenSweater = !!(els.demoGreenSweaterToggle && els.demoGreenSweaterToggle.checked);
+      els.cutoutDemo.setAttribute('data-phase', cutoutPhase);
+      els.cutoutDemo.classList.toggle('is-green-sweater', greenSweater);
+
+      els.cutoutStepBtns.forEach(function (btn) {
+        var isTarget = btn.getAttribute('data-demo-phase') === cutoutPhase;
+        btn.classList.toggle('is-active', isTarget);
+        btn.setAttribute('aria-checked', String(isTarget));
+      });
+
+      if (els.cutoutFgTag) {
+        if (cutoutPhase === 'separate') {
+          els.cutoutFgTag.textContent = 'Bild 1: Du vor grüner Wand';
+        } else if (cutoutPhase === 'cutout') {
+          els.cutoutFgTag.textContent = 'Bild 1: Grün ausgeschnitten!';
+        } else {
+          els.cutoutFgTag.textContent = 'Bild 1 liegt jetzt auf Bild 2!';
+        }
+      }
+
+      if (els.cutoutDemoCaption) {
+        if (cutoutPhase === 'separate') {
+          els.cutoutDemoCaption.innerHTML = greenSweater
+            ? '<strong>Schritt 1:</strong> Achtung – der Reporter trägt einen <strong>grünen Pulli</strong> (genau wie die Wand!). Klicke jetzt auf <em>„2. Grün ausschneiden“</em>.'
+            : '<strong>Schritt 1:</strong> Wir haben zwei getrennte Bilder – links das TV-Studio und rechts dich vor der grünen Wand.';
+        } else if (cutoutPhase === 'cutout') {
+          els.cutoutDemoCaption.innerHTML = greenSweater
+            ? '<strong>Schritt 2 (Aha-Effekt!):</strong> Der Computer schneidet <strong>alles Grüne</strong> aus – auch den grünen Pulli! Deshalb darf deine Kleidung nicht dieselbe Farbe wie die Wand haben.'
+            : '<strong>Schritt 2:</strong> Der Computer schneidet die grüne Wand wie mit einer Schere durchsichtig aus (Karo-Muster). Nur du bleibst übrig!';
+        } else {
+          els.cutoutDemoCaption.innerHTML = greenSweater
+            ? '<strong>Schritt 3:</strong> Weil der Pulli mit ausgeschnitten wurde, schaut das TV-Studio jetzt durch den Bauch durch! Probier mal den roten Pulli aus.'
+            : '<strong>Schritt 3:</strong> Jetzt legt der Computer dein ausgeschnittenes Bild einfach <strong>auf</strong> das TV-Studio-Bild – fertig ist der Fernseh-Trick!';
+        }
+      }
+    }
+
+    els.cutoutStepBtns.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        cutoutPhase = btn.getAttribute('data-demo-phase') || 'separate';
+        updateCutoutDemoUI();
+      });
+    });
+
+    if (els.demoGreenSweaterToggle) {
+      els.demoGreenSweaterToggle.addEventListener('change', updateCutoutDemoUI);
+    }
+
+    // -----------------------------------------------------------------------
+    // Local Pronunciation Trainer Modal (Step 1 & Step 3)
+    // -----------------------------------------------------------------------
+    function updateSpeechSpeedUI() {
+      if (!els.speechSlowBtn || !els.speechNormalBtn) return;
+      els.speechSlowBtn.classList.toggle('is-active', state.speechSlow);
+      els.speechSlowBtn.setAttribute('aria-checked', String(state.speechSlow));
+      els.speechNormalBtn.classList.toggle('is-active', !state.speechSlow);
+      els.speechNormalBtn.setAttribute('aria-checked', String(!state.speechSlow));
+    }
+
+    function clearSpeechHighlights() {
+      if (!els.speechModal) return;
+      var activeEls = els.speechModal.querySelectorAll('.is-speaking');
+      activeEls.forEach(function (el) { el.classList.remove('is-speaking'); });
+    }
+
+    function speakWithHighlight(text, btnEl) {
+      if (!Speech || !Speech.isSupported()) return;
+      clearSpeechHighlights();
+      if (btnEl) btnEl.classList.add('is-speaking');
+      Speech.speak(text, {
+        slow: state.speechSlow,
+        onEnd: function () {
+          if (btnEl) btnEl.classList.remove('is-speaking');
+        }
+      });
+    }
+
+    function renderSpeechModalContent() {
+      if (!els.speechModal) return;
+      var supported = !!(Speech && Speech.isSupported());
+      if (els.speechUnsupportedHint) {
+        els.speechUnsupportedHint.hidden = supported;
+      }
+
+      // 1. Own 7-day forecast
+      if (els.speechWeekList) {
+        els.speechWeekList.innerHTML = '';
+        Data.DAYS.forEach(function (dayObj) {
+          var wObjs = Data.getWeathersForDay(state.forecast, dayObj.id);
+          var sentence = Data.formatForecastText(dayObj, wObjs, 'sentence');
+          var emojis = wObjs.map(function (w) { return w.emoji; }).join(' ');
+
+          var rowBtn = document.createElement('button');
+          rowBtn.type = 'button';
+          rowBtn.className = 'speech-row-btn';
+          rowBtn.setAttribute('data-speech-day', dayObj.id);
+          rowBtn.innerHTML =
+            '<span class="speech-row-icon" aria-hidden="true">🔊</span>' +
+            '<span class="speech-row-text"><strong>' + dayObj.full + ':</strong> ' + sentence + '</span>' +
+            '<span class="speech-row-emojis" aria-hidden="true">' + emojis + '</span>';
+
+          rowBtn.addEventListener('click', function () {
+            speakWithHighlight(sentence, rowBtn);
+          });
+          els.speechWeekList.appendChild(rowBtn);
+        });
+      }
+
+      // 2. All 12 weather words
+      if (els.speechWordsGrid) {
+        els.speechWordsGrid.innerHTML = '';
+        Data.WEATHERS.forEach(function (wObj) {
+          var wordBtn = document.createElement('button');
+          wordBtn.type = 'button';
+          wordBtn.className = 'speech-word-btn';
+          wordBtn.style.background = wObj.bg || '#ffffff';
+          wordBtn.innerHTML =
+            '<span class="speech-word-svg">' + wObj.svg + '</span>' +
+            '<span class="speech-word-label">' + wObj.label + '</span>' +
+            '<span class="speech-word-speaker" aria-hidden="true">🔊</span>';
+
+          wordBtn.addEventListener('click', function () {
+            speakWithHighlight(wObj.label, wordBtn);
+          });
+          els.speechWordsGrid.appendChild(wordBtn);
+        });
+      }
+
+      // 3. Greetings, Tips & Goodbyes
+      if (els.speechPhrasesList && Data.SPEECH_PHRASES) {
+        els.speechPhrasesList.innerHTML = '';
+        var groups = [
+          { title: 'Begrüßung (Anfang)', items: Data.SPEECH_PHRASES.greetings },
+          { title: 'Profi-Tipps (für deinen Wetterbericht)', items: Data.SPEECH_PHRASES.tips },
+          { title: 'Verabschiedung (Ende)', items: Data.SPEECH_PHRASES.goodbyes }
+        ];
+
+        groups.forEach(function (grp) {
+          var subHead = document.createElement('div');
+          subHead.className = 'speech-group-label';
+          subHead.textContent = grp.title;
+          els.speechPhrasesList.appendChild(subHead);
+
+          grp.items.forEach(function (item) {
+            var pBtn = document.createElement('button');
+            pBtn.type = 'button';
+            pBtn.className = 'speech-row-btn';
+            pBtn.innerHTML =
+              '<span class="speech-row-icon" aria-hidden="true">🔊</span>' +
+              '<span class="speech-row-text"><strong>' + item.label + ':</strong> ' + item.display + '</span>';
+
+            pBtn.addEventListener('click', function () {
+              speakWithHighlight(item.speak, pBtn);
+            });
+            els.speechPhrasesList.appendChild(pBtn);
+          });
+        });
+      }
+    }
+
+    function openSpeechModal() {
+      if (!els.speechModal) return;
+      renderSpeechModalContent();
+      updateSpeechSpeedUI();
+      openModal(els.speechModal);
+    }
+
+    function closeSpeechModal() {
+      if (Speech) Speech.stop();
+      clearSpeechHighlights();
+      if (els.speechModal) closeModal(els.speechModal);
+    }
+
+    if (els.openSpeechStep1Btn) els.openSpeechStep1Btn.addEventListener('click', openSpeechModal);
+    if (els.openSpeechStep3Btn) els.openSpeechStep3Btn.addEventListener('click', openSpeechModal);
+
+    if (els.speechSlowBtn) {
+      els.speechSlowBtn.addEventListener('click', function () {
+        state.speechSlow = true;
+        updateSpeechSpeedUI();
+      });
+    }
+    if (els.speechNormalBtn) {
+      els.speechNormalBtn.addEventListener('click', function () {
+        state.speechSlow = false;
+        updateSpeechSpeedUI();
+      });
+    }
+    if (els.speechStopBtn) {
+      els.speechStopBtn.addEventListener('click', function () {
+        if (Speech) Speech.stop();
+        clearSpeechHighlights();
+      });
+    }
+    if (els.speakWholeWeekBtn) {
+      els.speakWholeWeekBtn.addEventListener('click', function () {
+        if (!Speech || !Speech.isSupported()) return;
+        var sentences = Data.DAYS.map(function (d) {
+          var wObjs = Data.getWeathersForDay(state.forecast, d.id);
+          return Data.formatForecastText(d, wObjs, 'sentence');
+        });
+        Speech.speakSequence(sentences, {
+          slow: state.speechSlow,
+          onItemStart: function (idx) {
+            clearSpeechHighlights();
+            var d = Data.DAYS[idx];
+            if (d && els.speechWeekList) {
+              var row = els.speechWeekList.querySelector('[data-speech-day="' + d.id + '"]');
+              if (row) row.classList.add('is-speaking');
+            }
+          },
+          onEnd: clearSpeechHighlights
+        });
+      });
+    }
+
+    if (els.speechModal) {
+      els.speechModal.addEventListener('click', function (event) {
+        if (event.target === els.speechModal) closeSpeechModal();
+      });
+      els.speechModal.querySelectorAll('[data-close-modal="speechModal"]').forEach(function (btn) {
+        btn.addEventListener('click', closeSpeechModal);
+      });
+    }
+
     document.addEventListener('keydown', function (event) {
       if (event.key === 'Escape') {
         if (!els.privacyModal.hidden) closeModal(els.privacyModal);
+        if (els.speechModal && !els.speechModal.hidden) closeSpeechModal();
         if (!els.recordingModal.hidden) closeRecordingPreviewAndReset();
       }
     });
 
     // Clean up media tracks if user leaves page
     window.addEventListener('beforeunload', function () {
+      if (Speech) Speech.stop();
       stopCamera();
       cleanupCurrentRecording();
     });
@@ -1041,6 +1380,7 @@
     renderDayCards();
     renderWeatherPicker();
     renderStudioDayButtons();
+    updateCutoutDemoUI();
     updateKeyColorUI();
     updateSlidersUI();
     updateMaskViewButtons();
